@@ -1,7 +1,12 @@
 import json
 import paho.mqtt.client as mqtt
+from django.utils.dateparse import parse_datetime
+
 from django.core.management.base import BaseCommand
-from meters.models import *
+from meters.models import Meter, Telemetry
+
+from asgiref.sync import async_to_sync
+from channels.layers import get_channel_layer
 
 
 class Command(BaseCommand):
@@ -20,11 +25,16 @@ class Command(BaseCommand):
                     )
                 )
 
-                client.subscribe("maji/meters/+/telemetry")
+                client.subscribe(
+                    "maji/meters/+/telemetry"
+                )
 
-                self.stdout.write("subscribed to meter telemetry")
+                self.stdout.write(
+                    "subscribed to meter telemetry"
+                )
 
             else:
+
                 self.stdout.write(
                     self.style.ERROR(
                         f"MQTT connection suffered: {rc}"
@@ -32,7 +42,9 @@ class Command(BaseCommand):
                 )
 
         def on_message(client, userdata, msg):
+
             payload = msg.payload.decode()
+
             data = json.loads(payload)
 
             meter, created = Meter.objects.get_or_create(
@@ -40,6 +52,7 @@ class Command(BaseCommand):
             )
 
             if created:
+
                 self.stdout.write(
                     self.style.SUCCESS(
                         f"Registered new meter {meter.meter_number}"
@@ -50,7 +63,25 @@ class Command(BaseCommand):
                 meter=meter,
                 flow_rate=data["flow_rate"],
                 total_consumption=data["total_consumption"],
-                timestamp=data["timestamp"]
+                timestamp=parse_datetime(data["timestamp"])
+            )
+
+            # Get the Channels layer
+            channel_layer = get_channel_layer()
+
+            # Send the new telemetry to this meter's WebSocket group
+            async_to_sync(channel_layer.group_send)(
+                f"meter_{meter.id}",
+                {
+                    "type": "telemetry_update",
+                    "data": {
+                        "id": telemetry.id,
+                        "meter": meter.id,
+                        "flow_rate": telemetry.flow_rate,
+                        "total_consumption": telemetry.total_consumption,
+                        "timestamp": telemetry.timestamp.isoformat(),
+                    },
+                },
             )
 
             self.stdout.write(
