@@ -1,50 +1,88 @@
+
+import os
 import json
 import paho.mqtt.client as mqtt
-from django.utils.dateparse import parse_datetime
 
+from dotenv import load_dotenv
 from django.core.management.base import BaseCommand
+from django.utils.dateparse import parse_datetime
 from meters.models import Meter, Telemetry
 
 from asgiref.sync import async_to_sync
 from channels.layers import get_channel_layer
 
 
+load_dotenv()
+
+
 class Command(BaseCommand):
     help = "Listen for majismart MQTT telemetry"
 
     def handle(self, *args, **options):
+
+        broker = os.getenv(
+            "MQTT_BROKER_HOST",
+            "localhost"
+        )
+
+        port = int(
+            os.getenv(
+                "MQTT_BROKER_PORT",
+                "1883"
+            )
+        )
+
+        username = os.getenv("MQTT_USERNAME")
+        password = os.getenv("MQTT_PASSWORD")
+
+        use_tls = os.getenv(
+            "MQTT_USE_TLS",
+            "False"
+        ) == "True"
+
         client = mqtt.Client()
 
+        if username and password:
+            client.username_pw_set(
+                username,
+                password
+            )
+
+        if use_tls:
+            client.tls_set()
+
         def on_connect(client, userdata, flags, rc):
-
             if rc == 0:
-
                 self.stdout.write(
                     self.style.SUCCESS(
                         "Connected to MQTT broker"
                     )
                 )
 
-                client.subscribe(
+                result, mid = client.subscribe(
                     "maji/meters/+/telemetry"
                 )
 
                 self.stdout.write(
-                    "subscribed to meter telemetry"
+                    f"Subscribe result: {result}, MID: {mid}"
                 )
 
             else:
-
                 self.stdout.write(
                     self.style.ERROR(
                         f"MQTT connection suffered: {rc}"
                     )
                 )
 
+        def on_subscribe(client, userdata, mid, granted_qos):
+            self.stdout.write(
+                self.style.SUCCESS(
+                    f"MQTT subscription granted: {granted_qos}"
+                )
+            )
+
         def on_message(client, userdata, msg):
-
             payload = msg.payload.decode()
-
             data = json.loads(payload)
 
             meter, created = Meter.objects.get_or_create(
@@ -52,7 +90,6 @@ class Command(BaseCommand):
             )
 
             if created:
-
                 self.stdout.write(
                     self.style.SUCCESS(
                         f"Registered new meter {meter.meter_number}"
@@ -63,14 +100,16 @@ class Command(BaseCommand):
                 meter=meter,
                 flow_rate=data["flow_rate"],
                 total_consumption=data["total_consumption"],
-                timestamp=parse_datetime(data["timestamp"])
+                timestamp=parse_datetime(
+                    data["timestamp"]
+                )
             )
 
-            # Get the Channels layer
             channel_layer = get_channel_layer()
 
-            # Send the new telemetry to this meter's WebSocket group
-            async_to_sync(channel_layer.group_send)(
+            async_to_sync(
+                channel_layer.group_send
+            )(
                 f"meter_{meter.id}",
                 {
                     "type": "telemetry_update",
@@ -92,10 +131,16 @@ class Command(BaseCommand):
 
         client.on_connect = on_connect
         client.on_message = on_message
+        client.on_subscribe = on_subscribe
+
+        self.stdout.write(
+            f"Connecting to MQTT broker at "
+            f"{broker}:{port}"
+        )
 
         client.connect(
-            "localhost",
-            1883
+            broker,
+            port
         )
 
         client.loop_forever()
