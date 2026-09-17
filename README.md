@@ -203,31 +203,6 @@ source venv/bin/activate
 pip install -r requirements.txt
 ```
 
-### Environment Variables
-
-Create a `.env` file:
-
-```env
-DJANGO_SECRET_KEY=your-secret-key
-DEBUG=True
-
-DATABASE_URL=your-database-url
-
-REDIS_URL=redis://127.0.0.1:6379
-
-MQTT_BROKER_HOST=your-hivemq-host
-MQTT_BROKER_PORT=8883
-MQTT_USERNAME=your-mqtt-username
-MQTT_PASSWORD=your-mqtt-password
-MQTT_USE_TLS=True
-
-ALLOWED_HOSTS=localhost,127.0.0.1
-
-CORS_ALLOWED_ORIGINS=http://localhost:3000
-```
-
-Never commit `.env` or production credentials to Git.
-
 ### Run migrations
 
 ```bash
