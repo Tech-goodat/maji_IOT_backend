@@ -4,6 +4,11 @@ from django.conf import settings
 
 class Meter(models.Model):
 
+    class ClosureSource(models.TextChoices):
+        NONE = "NONE", "None"
+        CLIENT = "CLIENT", "Client"
+        MANAGEMENT = "MANAGEMENT", "Management"
+
     user = models.OneToOneField(
         settings.AUTH_USER_MODEL,
         on_delete=models.SET_NULL,
@@ -26,6 +31,16 @@ class Meter(models.Model):
         max_digits=10,
         decimal_places=2,
         default=0
+    )
+
+    valve_open = models.BooleanField(
+        default=True
+    )
+
+    closure_source = models.CharField(
+        max_length=20,
+        choices=ClosureSource.choices,
+        default=ClosureSource.NONE
     )
 
     def __str__(self):

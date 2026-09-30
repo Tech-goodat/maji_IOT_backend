@@ -14,11 +14,15 @@ class MeterSerializer(serializers.ModelSerializer):
             "meter_number",
             "status",
             "balance",
+            "valve_open",
+            "closure_source",
         ]
 
         read_only_fields = [
             "user",
             "meter_number",
+            "valve_open",
+            "closure_source",
         ]
 
 

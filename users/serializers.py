@@ -15,6 +15,7 @@ class SignUpSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = User
+
         fields = [
             "id",
             "email",
@@ -82,6 +83,13 @@ class UserSerializer(serializers.ModelSerializer):
             "email",
             "username",
             "meter_number",
+            "is_staff",
+            "is_superuser",
+        ]
+
+        read_only_fields = [
+            "is_staff",
+            "is_superuser",
         ]
 
     def get_meter_number(self, obj):

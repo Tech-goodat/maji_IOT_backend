@@ -22,9 +22,13 @@ class UserViewSet(viewsets.ViewSet):
         permission_classes=[AllowAny]
     )
     def signup(self, request):
-        serializer = SignUpSerializer(data=request.data)
+
+        serializer = SignUpSerializer(
+            data=request.data
+        )
 
         if serializer.is_valid():
+
             user = serializer.save()
 
             return Response(
@@ -43,9 +47,13 @@ class UserViewSet(viewsets.ViewSet):
         permission_classes=[AllowAny]
     )
     def login(self, request):
-        serializer = LoginSerializer(data=request.data)
+
+        serializer = LoginSerializer(
+            data=request.data
+        )
 
         if not serializer.is_valid():
+
             return Response(
                 serializer.errors,
                 status=status.HTTP_400_BAD_REQUEST
@@ -61,8 +69,11 @@ class UserViewSet(viewsets.ViewSet):
         )
 
         if user is None:
+
             return Response(
-                {"detail": "Invalid email or password."},
+                {
+                    "detail": "Invalid email or password."
+                },
                 status=status.HTTP_401_UNAUTHORIZED
             )
 
@@ -82,10 +93,13 @@ class UserViewSet(viewsets.ViewSet):
         permission_classes=[IsAuthenticated]
     )
     def logout(self, request):
+
         request.auth.delete()
 
         return Response(
-            {"detail": "Logged out successfully."},
+            {
+                "detail": "Logged out successfully."
+            },
             status=status.HTTP_200_OK
         )
 
@@ -95,7 +109,10 @@ class UserViewSet(viewsets.ViewSet):
         permission_classes=[IsAuthenticated]
     )
     def me(self, request):
-        serializer = UserSerializer(request.user)
+
+        serializer = UserSerializer(
+            request.user
+        )
 
         return Response(
             serializer.data,
