@@ -7,6 +7,8 @@ from rest_framework.response import Response
 
 from knox.models import AuthToken
 
+from meters.models import Meter
+
 from .serializers import (
     SignUpSerializer,
     LoginSerializer,
@@ -77,6 +79,18 @@ class UserViewSet(viewsets.ViewSet):
                 status=status.HTTP_401_UNAUTHORIZED
             )
 
+        meter = Meter.objects.filter(
+            user=user
+        ).first()
+
+        if meter:
+
+            meter.is_active = True
+
+            meter.save(
+                update_fields=["is_active"]
+            )
+
         _, token = AuthToken.objects.create(user)
 
         return Response(
@@ -94,7 +108,21 @@ class UserViewSet(viewsets.ViewSet):
     )
     def logout(self, request):
 
-        request.auth.delete()
+        meter = Meter.objects.filter(
+            user=request.user
+        ).first()
+
+        if meter:
+
+            meter.is_active = False
+
+            meter.save(
+                update_fields=["is_active"]
+            )
+
+        if request.auth:
+
+            request.auth.delete()
 
         return Response(
             {

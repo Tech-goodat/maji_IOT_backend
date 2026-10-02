@@ -9,6 +9,12 @@ class Meter(models.Model):
         CLIENT = "CLIENT", "Client"
         MANAGEMENT = "MANAGEMENT", "Management"
 
+    class BalanceStatus(models.TextChoices):
+        NORMAL = "NORMAL", "Normal"
+        LOW = "LOW", "Low"
+        CRITICAL = "CRITICAL", "Critical"
+        DEPLETED = "DEPLETED", "Depleted"
+
     user = models.OneToOneField(
         settings.AUTH_USER_MODEL,
         on_delete=models.SET_NULL,
@@ -27,10 +33,37 @@ class Meter(models.Model):
         default="ONLINE"
     )
 
+    is_active = models.BooleanField(
+        default=False
+    )
+
     balance = models.DecimalField(
         max_digits=10,
         decimal_places=2,
+        default=10.00
+    )
+
+    last_total_consumption = models.FloatField(
         default=0
+    )
+
+    low_balance_notified = models.BooleanField(
+        default=False
+    )
+
+    balance_status = models.CharField(
+        max_length=20,
+        choices=BalanceStatus.choices,
+        default=BalanceStatus.NORMAL
+    )
+
+    consumption_rate_units_per_day = models.FloatField(
+        default=0
+    )
+
+    estimated_days_remaining = models.FloatField(
+        null=True,
+        blank=True
     )
 
     valve_open = models.BooleanField(
@@ -62,4 +95,7 @@ class Telemetry(models.Model):
     timestamp = models.DateTimeField()
 
     def __str__(self):
-        return f"{self.meter.meter_number} - {self.timestamp}"
+        return (
+            f"{self.meter.meter_number} - "
+            f"{self.timestamp}"
+        )

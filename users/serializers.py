@@ -49,15 +49,17 @@ class SignUpSerializer(serializers.ModelSerializer):
             **validated_data
         )
 
-        # Assign a meter based on the user's ID.
         meter_number = f"MTR-{user.id:05d}"
 
-        meter, created = Meter.objects.get_or_create(
-            meter_number=meter_number
+        Meter.objects.create(
+            user=user,
+            meter_number=meter_number,
+            balance=10.00,
+            balance_status=Meter.BalanceStatus.NORMAL,
+            valve_open=True,
+            closure_source=Meter.ClosureSource.NONE,
+            is_active=False
         )
-
-        meter.user = user
-        meter.save()
 
         return user
 
@@ -88,6 +90,8 @@ class UserSerializer(serializers.ModelSerializer):
         ]
 
         read_only_fields = [
+            "id",
+            "meter_number",
             "is_staff",
             "is_superuser",
         ]
@@ -96,5 +100,6 @@ class UserSerializer(serializers.ModelSerializer):
 
         try:
             return obj.meter.meter_number
+
         except Meter.DoesNotExist:
             return None

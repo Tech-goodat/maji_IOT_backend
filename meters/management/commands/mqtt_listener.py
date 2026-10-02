@@ -1,5 +1,7 @@
 import os
 import json
+from decimal import Decimal
+
 import paho.mqtt.client as mqtt
 
 from dotenv import load_dotenv
@@ -96,6 +98,10 @@ class Command(BaseCommand):
 
             try:
 
+                # --------------------------------------------------
+                # READ MQTT MESSAGE
+                # --------------------------------------------------
+
                 payload = msg.payload.decode()
 
                 data = json.loads(payload)
@@ -108,18 +114,36 @@ class Command(BaseCommand):
                     "closure_source"
                 ]
 
-                meter, created = Meter.objects.get_or_create(
-                    meter_number=meter_id
+                current_total_consumption = float(
+                    data["total_consumption"]
                 )
 
-                if created:
+                # --------------------------------------------------
+                # FIND EXISTING METER
+                # --------------------------------------------------
+                #
+                # Meters are created when users register.
+                #
+                # MQTT telemetry should therefore never create
+                # a new meter.
+                #
+
+                try:
+
+                    meter = Meter.objects.get(
+                        meter_number=meter_id
+                    )
+
+                except Meter.DoesNotExist:
 
                     self.stdout.write(
-                        self.style.SUCCESS(
-                            f"Registered new meter "
-                            f"{meter.meter_number}"
+                        self.style.ERROR(
+                            f"Received telemetry for unknown "
+                            f"meter: {meter_id}"
                         )
                     )
+
+                    return
 
                 # --------------------------------------------------
                 # VALVE STATE
@@ -132,6 +156,7 @@ class Command(BaseCommand):
                 # closed by management or the client, telemetry
                 # must NOT be allowed to reopen it.
                 #
+
                 if (
                     meter.valve_open is False
                     and meter.closure_source
@@ -168,22 +193,161 @@ class Command(BaseCommand):
                     )
 
                 # --------------------------------------------------
+                # CALCULATE NEW CONSUMPTION
+                # --------------------------------------------------
+                #
+                # total_consumption is cumulative.
+                #
+                # Example:
+                #
+                # Previous = 500 L
+                # Current  = 530 L
+                #
+                # New consumption = 30 L
+                #
+
+                previous_total_consumption = (
+                    meter.last_total_consumption
+                )
+
+                if previous_total_consumption == 0:
+
+                    # First reading establishes the baseline.
+                    #
+                    # We do not charge the customer for the
+                    # consumption that existed before Django
+                    # started tracking this meter.
+
+                    litres_consumed = 0
+
+                elif current_total_consumption >= (
+                    previous_total_consumption
+                ):
+
+                    litres_consumed = (
+                        current_total_consumption
+                        - previous_total_consumption
+                    )
+
+                else:
+
+                    # The simulator may have restarted and reset
+                    # its cumulative counter.
+                    #
+                    # Example:
+                    #
+                    # Previous = 500 L
+                    # Current  = 20 L
+                    #
+                    # We do not charge -480 L.
+                    # Instead, we treat 20 L as the new baseline.
+
+                    self.stdout.write(
+                        self.style.WARNING(
+                            f"{meter.meter_number} cumulative "
+                            f"consumption reset from "
+                            f"{previous_total_consumption} L "
+                            f"to {current_total_consumption} L."
+                        )
+                    )
+
+                    litres_consumed = 0
+
+                # --------------------------------------------------
+                # CONVERT LITRES TO UNITS
+                # --------------------------------------------------
+                #
+                # 1 unit = 1,000 litres.
+                #
+
+                units_consumed = (
+                    Decimal(str(litres_consumed))
+                    / Decimal("1000")
+                )
+
+                # --------------------------------------------------
+                # UPDATE BALANCE
+                # --------------------------------------------------
+                #
+                # Django is the source of truth for the customer's
+                # water balance.
+                #
+
+                if units_consumed > 0:
+
+                    meter.balance = max(
+                        Decimal("0"),
+                        meter.balance - units_consumed
+                    )
+
+                # --------------------------------------------------
+                # LOW BALANCE CHECK
+                # --------------------------------------------------
+                #
+                # When the balance reaches 0.5 units or below,
+                # we mark the meter as having entered a
+                # low-balance notification period.
+                #
+                # WhatsApp integration will be added later.
+                #
+
+                if meter.balance <= Decimal("0.5"):
+
+                    if not meter.low_balance_notified:
+
+                        self.stdout.write(
+                            self.style.WARNING(
+                                f"LOW BALANCE: "
+                                f"{meter.meter_number} has "
+                                f"{meter.balance} units remaining. "
+                                f"WhatsApp notification should "
+                                f"be triggered."
+                            )
+                        )
+
+                        meter.low_balance_notified = True
+
+                else:
+
+                    # If the customer's balance is topped up
+                    # above the threshold, allow a new low-balance
+                    # notification to be sent in the future.
+
+                    meter.low_balance_notified = False
+
+                # --------------------------------------------------
+                # SAVE BALANCE STATE
+                # --------------------------------------------------
+
+                meter.last_total_consumption = (
+                    current_total_consumption
+                )
+
+                meter.save(
+                    update_fields=[
+                        "balance",
+                        "last_total_consumption",
+                        "low_balance_notified",
+                    ]
+                )
+
+                # --------------------------------------------------
                 # SAVE TELEMETRY
                 # --------------------------------------------------
 
                 telemetry = Telemetry.objects.create(
                     meter=meter,
                     flow_rate=data["flow_rate"],
-                    total_consumption=data[
-                        "total_consumption"
-                    ],
+                    total_consumption=(
+                        current_total_consumption
+                    ),
                     timestamp=parse_datetime(
                         data["timestamp"]
                     )
                 )
 
                 # --------------------------------------------------
-                # BROADCAST TELEMETRY
+                # BROADCAST TELEMETRY + BALANCE
                 # --------------------------------------------------
 
                 channel_layer = get_channel_layer()
@@ -201,6 +365,15 @@ class Command(BaseCommand):
                             "total_consumption": (
                                 telemetry.total_consumption
                             ),
+                            "balance": float(
+                                meter.balance
+                            ),
+                            "valve_open": (
+                                meter.valve_open
+                            ),
+                            "closure_source": (
+                                meter.closure_source
+                            ),
                             "timestamp": (
                                 telemetry.timestamp.isoformat()
                             ),
@@ -208,10 +381,20 @@ class Command(BaseCommand):
                     },
                 )
 
+                # --------------------------------------------------
+                # LOG RESULT
+                # --------------------------------------------------
+
                 self.stdout.write(
                     self.style.SUCCESS(
                         f"Saved telemetry for "
-                        f"{meter.meter_number}"
+                        f"{meter.meter_number} | "
+                        f"Consumed: "
+                        f"{litres_consumed:.2f} L | "
+                        f"Used: "
+                        f"{units_consumed:.4f} units | "
+                        f"Balance: "
+                        f"{meter.balance} units"
                     )
                 )
 
